@@ -1,0 +1,127 @@
+@page "/login"
+@inject IAuthService Auth
+@inject NavigationManager Nav
+
+@* UI only: all sign-in rules live in IAuthService. *@
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-16">
+    <MudPaper Class="pa-8" Elevation="4">
+        <MudText Typo="Typo.h4" Align="Align.Center">GradeBook</MudText>
+        <MudText Typo="Typo.subtitle1" Align="Align.Center" Class="mb-6">
+            @(Mode == AuthMode.CreateAccount ? "Create teacher account" : "Sign in to continue")
+        </MudText>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+        }
+
+        <MudForm @ref="_form">
+            <MudTextField @bind-Value="_username" Label="Username"
+                          Required="true" RequiredError="Username is required."
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Person" />
+            <MudTextField @bind-Value="_password" Label="Password or PIN"
+                          Required="true" RequiredError="Password is required."
+                          InputType="@(_showPassword ? InputType.Text : InputType.Password)"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@(_showPassword
+                              ? Icons.Material.Filled.VisibilityOff
+                              : Icons.Material.Filled.Visibility)"
+                          OnAdornmentClick="() => _showPassword = !_showPassword" />
+
+            @if (Mode == AuthMode.CreateAccount)
+            {
+                <MudTextField @bind-Value="_confirmPassword" Label="Confirm password"
+                              InputType="InputType.Password" Required="true"
+                              Validation="@((string value) =>
+                                  value == _password ? null : "Passwords do not match.")" />
+                <MudTextField @bind-Value="_recoveryQuestion"
+                              Label="Recovery question" Required="true" />
+                <MudTextField @bind-Value="_recoveryAnswer"
+                              Label="Recovery answer" Required="true" />
+            }
+            else
+            {
+                <div class="d-flex justify-space-between align-center mt-2">
+                    <MudCheckBox @bind-Value="_rememberMe" Label="Remember me" />
+                    <MudLink OnClick="ShowRecoveryHelp">Forgot password?</MudLink>
+                </div>
+            }
+        </MudForm>
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   FullWidth="true" Class="mt-6" Disabled="@_busy"
+                   OnClick="SubmitAsync">
+            @SubmitButtonText
+        </MudButton>
+        <MudButton Variant="Variant.Text" FullWidth="true" Class="mt-2"
+                   OnClick="ToggleMode">
+            @(Mode == AuthMode.CreateAccount
+                ? "Already have an account? Sign in"
+                : "First run? Create teacher account")
+        </MudButton>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    private enum AuthMode { SignIn, CreateAccount }
+
+    private AuthMode Mode { get; set; } = AuthMode.SignIn;
+
+    private MudForm _form = default!;
+    private string _username = string.Empty;
+    private string _password = string.Empty;
+    private string _confirmPassword = string.Empty;
+    private string _recoveryQuestion = string.Empty;
+    private string _recoveryAnswer = string.Empty;
+    private string? _error;
+    private bool _rememberMe;
+    private bool _showPassword;
+    private bool _busy;
+
+    private string SubmitButtonText => _busy
+        ? "Please wait..."
+        : Mode == AuthMode.CreateAccount ? "Create account" : "Sign in";
+
+    private void ToggleMode()
+    {
+        Mode = Mode == AuthMode.SignIn ? AuthMode.CreateAccount : AuthMode.SignIn;
+        _error = null;
+    }
+
+    private void ShowRecoveryHelp() => _error = Auth.RecoveryInstructions;
+
+    private async Task SubmitAsync()
+    {
+        await _form.ValidateAsync();
+        if (!_form.IsValid)
+            return;
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            AuthResult result = Mode == AuthMode.CreateAccount
+                ? await Auth.CreateAccountAsync(
+                    _username, _password, _recoveryQuestion, _recoveryAnswer)
+                : await Auth.SignInAsync(_username, _password);
+
+            if (result.Success)
+                Nav.NavigateTo("/");
+            else
+                _error = result.ErrorMessage;
+        }
+        catch (Exception)
+        {
+            _error = "Something went wrong. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+            _password = string.Empty;
+            _confirmPassword = string.Empty;
+        }
+    }
+}

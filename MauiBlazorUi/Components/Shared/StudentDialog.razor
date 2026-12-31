@@ -1,0 +1,51 @@
+@* Add/edit form. Validates input and returns the student; saving is the page's job. *@
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form">
+            <MudTextField @bind-Value="Model.StudentCode" Label="Student ID"
+                          Required="true"
+                          Validation="@((string value) => ExistingCodes.Contains(value)
+                              ? "This student ID already exists." : null)" />
+            <MudTextField @bind-Value="Model.FullName" Label="Full name"
+                          Required="true" />
+            <MudSelect @bind-Value="Model.Programme" Label="Programme">
+                @foreach (string programme in ProgrammeCatalog.All)
+                {
+                    <MudSelectItem Value="@programme">@programme</MudSelectItem>
+                }
+            </MudSelect>
+            <MudNumericField @bind-Value="Model.CurrentSemester"
+                             Label="Current semester" Min="1" Max="8" />
+            <MudText Typo="Typo.caption" Class="mt-2">
+                Profile picture picker is added with file storage
+                in the next milestone; an initial avatar is shown for now.
+            </MudText>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                   OnClick="SaveAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Student Model { get; set; } = new();
+
+    [Parameter]
+    public IReadOnlyCollection<string> ExistingCodes { get; set; } = [];
+
+    private MudForm _form = default!;
+
+    private async Task SaveAsync()
+    {
+        await _form.ValidateAsync();
+        if (_form.IsValid)
+            MudDialog.Close(DialogResult.Ok(Model));
+    }
+}

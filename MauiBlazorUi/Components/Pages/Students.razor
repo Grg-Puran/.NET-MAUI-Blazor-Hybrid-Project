@@ -1,0 +1,139 @@
+@page "/students"
+@inject IStudentService StudentService
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+@* UI only: searching, filtering and saving live in IStudentService. *@
+
+<MudText Typo="Typo.h4">Student Management</MudText>
+<MudText Typo="Typo.subtitle1" Class="mb-4">
+    Search, filter, add, edit and deactivate students.
+</MudText>
+
+<div class="d-flex gap-3 flex-wrap mb-4">
+    <MudTextField @bind-Value="_searchText" @bind-Value:after="Refresh"
+                  Placeholder="Search name, ID or programme..."
+                  Adornment="Adornment.Start" Immediate="true"
+                  AdornmentIcon="@Icons.Material.Filled.Search"
+                  Style="min-width:280px" />
+    <MudSelect @bind-Value="_semesterFilter" @bind-Value:after="Refresh"
+               Label="Semester" Clearable="true">
+        @foreach (int semester in Enumerable.Range(1, 8))
+        {
+            <MudSelectItem Value="@((int?)semester)">Semester @semester</MudSelectItem>
+        }
+    </MudSelect>
+    <MudSelect @bind-Value="_programmeFilter" @bind-Value:after="Refresh"
+               Label="Programme" Clearable="true">
+        @foreach (string programme in ProgrammeCatalog.All)
+        {
+            <MudSelectItem Value="@programme">@programme</MudSelectItem>
+        }
+    </MudSelect>
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.PersonAdd"
+               OnClick="() => OpenStudentDialogAsync(null)">Add student</MudButton>
+</div>
+
+<MudTable Items="_students" Hover="true" RowsPerPage="10">
+    <HeaderContent>
+        <MudTh>Photo</MudTh><MudTh>Student ID</MudTh><MudTh>Name</MudTh>
+        <MudTh>Programme</MudTh><MudTh>Semester</MudTh><MudTh>CGPA</MudTh>
+        <MudTh>Status</MudTh><MudTh>Actions</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd><MudAvatar Color="Color.Primary">@context.Initial</MudAvatar></MudTd>
+        <MudTd>@context.StudentCode</MudTd>
+        <MudTd>@context.FullName</MudTd>
+        <MudTd>@context.Programme</MudTd>
+        <MudTd>Sem @context.CurrentSemester</MudTd>
+        <MudTd>@context.Cgpa.ToString("0.00")</MudTd>
+        <MudTd>
+            <MudChip T="string" Size="Size.Small"
+                     Color="@(context.IsActive ? Color.Success : Color.Default)">
+                @context.StatusText
+            </MudChip>
+        </MudTd>
+        <MudTd>
+            <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                           OnClick="() => OpenStudentDialogAsync(context)" />
+            <MudIconButton Icon="@Icons.Material.Filled.PersonOff"
+                           Color="Color.Error" Disabled="@(!context.IsActive)"
+                           OnClick="() => DeactivateAsync(context)" />
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText Class="pa-4">
+            No students match your search.
+            <MudLink OnClick="ClearFilters">Clear filters</MudLink>
+        </MudText>
+    </NoRecordsContent>
+    <PagerContent>
+        <MudTablePager PageSizeOptions="new[] { 5, 10, 25 }" />
+    </PagerContent>
+</MudTable>
+
+@code {
+    private string _searchText = string.Empty;
+    private int? _semesterFilter;
+    private string? _programmeFilter;
+    private IReadOnlyList<Student> _students = [];
+
+    protected override void OnInitialized() => Refresh();
+
+    private void Refresh() =>
+        _students = StudentService.GetStudents(
+            new StudentFilter(_searchText, _semesterFilter, _programmeFilter));
+
+    private void ClearFilters()
+    {
+        _searchText = string.Empty;
+        _semesterFilter = null;
+        _programmeFilter = null;
+        Refresh();
+    }
+
+    private async Task OpenStudentDialogAsync(Student? existing)
+    {
+        var parameters = new DialogParameters<StudentDialog>
+        {
+            { dialog => dialog.Model, existing?.Clone() ?? new Student() },
+            { dialog => dialog.ExistingCodes,
+              StudentService.GetExistingCodes(existing?.StudentId) }
+        };
+
+        IDialogReference dialog = await Dialogs.ShowAsync<StudentDialog>(
+            existing is null ? "Add student" : "Edit student", parameters);
+
+        DialogResult? result = await dialog.Result;
+        if (result is not { Canceled: false, Data: Student saved })
+            return;
+
+        try
+        {
+            StudentService.SaveStudent(saved);
+            Refresh();
+            Snackbar.Add("Student saved.", Severity.Success);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task DeactivateAsync(Student student)
+    {
+        bool? confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Deactivate student?",
+            $"Deactivate {student.FullName}? Academic history is kept.",
+            yesText: "Deactivate", cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        StudentService.DeactivateStudent(student.StudentId);
+        Refresh();
+        Snackbar.Add($"{student.FullName} deactivated.", Severity.Info);
+    }
+}
